@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local throwaway database
+/.local/
+
+# test output
+/test-results/
+/playwright-report/
+
+# allow the settings template
+!.env.example

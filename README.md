@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Family Kitchen
 
-## Getting Started
+A private website where relatives share recipes within a family.
 
-First, run the development server:
+## Run it on this computer
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Needs Node 22 and Postgres (`brew install postgresql`).
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. `npm install`
+2. `npm run setup`, which writes `.env.local`
+3. `npm run db:start`, then `npm run db:migrate`
+4. Create Google sign-in details (below) and put them in `.env.local`, along with your own Google
+   address as `BOOTSTRAP_OWNER_EMAIL`. That lets you in without an invitation.
+5. `npm run dev`, then open http://localhost:3001
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The site always uses port 3001, because the address has to match the one registered with Google exactly.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm run db:stop` stops the local database.
 
-## Learn More
+### Google sign-in details
 
-To learn more about Next.js, take a look at the following resources:
+In the [Google Cloud console](https://console.cloud.google.com/):
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Create a project, then set up the OAuth consent screen: audience **External**, scopes only
+   `openid`, `email` and `profile`.
+2. Create an OAuth client of type **Web application** with these redirect addresses:
+   - `http://localhost:3001/api/auth/callback/google`
+   - `https://YOUR-SITE/api/auth/callback/google` (once you know it)
+3. Copy the client ID and secret into the settings file.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+While the app is in "Testing", only test users you list can sign in. Switch it to
+**In production** before inviting family.
 
-## Deploy on Vercel
+## Launch it
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. **Neon:** create a project. Put its direct (not pooled) connection string in a new file called
+   `.env.launch`, as `ADMIN_DATABASE_URL="..."`.
+2. `npm run setup:launch` creates the restricted roles' passwords and the cookie secret.
+3. `npm run db:migrate:launch` creates the tables and access rules.
+4. **Vercel:** import the repository. Add every setting from `.env.launch` to the Production
+   environment **except `ADMIN_DATABASE_URL`**, which the website must never have.
+   `BETTER_AUTH_URL` is the site's address, starting with `https://`.
+5. Add the site's redirect address to the Google client, and switch Google to "In production".
+6. In Vercel's firewall, add a rate limit for paths starting with `/api/auth`, `/invite` and
+   `/sign-in` (for example 30 requests a minute per IP address).
+7. Sign in yourself, create the family, then remove `BOOTSTRAP_OWNER_EMAIL` from Vercel and redeploy.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Run `npm run db:migrate:launch` again whenever a new file appears in `drizzle/`.
+
+**There are no automatic backups.** Neon's free plan can only go back a few hours.
+
+## How privacy and access work
+
+- **Who can see what** is decided twice: in `src/server/dal/` and by row-level security in
+  `drizzle/0001_init.sql`. Either alone is enough; the tests check each separately. A change to
+  one needs the same change to the other.
+- **Pages and actions never query the database directly.** They call `src/server/dal/`, where every
+  function starts with `requireUser()`. The only exception is `previewInvite`.
+- **Personal data** is limited to name and email. Photos, Google tokens, IP addresses and browser
+  details are stripped in `src/server/auth.ts` and refused by the database. Google, Vercel and Neon
+  still handle connection data under their own policies.
+- **Invitation links** work once, last 7 days, and are stored only as hashes.
+
+## Checks
+
+| Command | What it checks |
+|---|---|
+| `npm test` | Sign-in, privacy and every access rule, against a real database |
+| `npm run test:e2e` | The whole site in Chrome, phone and desktop sizes, including accessibility |
+| `npm run typecheck`, `npm run lint` | Types and style |
+
+Tests use only the local `kitchen_test` database, which they erase each time.
