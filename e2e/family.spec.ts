@@ -74,6 +74,13 @@ test("from an empty account to a shared recipe, through an invitation", async ({
   await expect(page.getByRole("listitem").filter({ hasText: /^(1 onion|Chop|Simmer)$/ })).toHaveCount(3);
   await checkPage(page);
 
+  // Nonna records when she last made it; it starts on today.
+  await expect(page.getByLabel("Day you last made it")).not.toHaveValue("");
+  await page.getByLabel("Day you last made it").fill("2026-11-29");
+  await page.getByRole("button", { name: "Save last used" }).click();
+  await expect(page.getByText("Last used November 29, 2026")).toBeVisible();
+  await checkPage(page);
+
   // The link is spent.
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "This invitation no longer works" })).toBeVisible();
@@ -82,6 +89,8 @@ test("from an empty account to a shared recipe, through an invitation", async ({
   await signInAs(context, olive);
   await page.goto("/");
   await page.getByRole("link", { name: "Sunday" }).click();
+  await expect(page.getByText("Last used November 29, 2026")).toBeVisible();
+  await expect(page.getByLabel("Day you last made it")).toHaveCount(0); // only the author records it
   await page.getByRole("button", { name: "Add to favorites" }).click();
   await expect(page.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
   await page.getByRole("link", { name: "Favorites", exact: true }).click();

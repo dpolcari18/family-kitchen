@@ -1,7 +1,7 @@
 // Types for queries. The source of truth is drizzle/*.sql, which also holds
 // the row-level security rules. Sign-in tables are deliberately absent:
 // the website's database role has no access to them.
-import { pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { date, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const when = (name: string) => timestamp(name, { withTimezone: true }).notNull().defaultNow();
 
@@ -43,6 +43,7 @@ export const recipes = pgTable("recipes", {
   steps: text("steps").notNull(),
   servings: text("servings").notNull().default(""),
   totalTime: text("total_time").notNull().default(""),
+  lastUsedOn: date("last_used_on", { mode: "string" }),
   createdAt: when("created_at"),
   updatedAt: when("updated_at"),
 });

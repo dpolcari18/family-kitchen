@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatDay } from "@/lib/dates";
 import { listingHref, type Listing } from "@/lib/listing";
 import type { RecipePage } from "@/server/dal/recipes";
 import { ListControls } from "./list-controls";
@@ -31,6 +32,8 @@ export function RecipeList({ path, listing, result, empty, showAuthor = true }: 
                 {`${recipe.authorFirstName} ${recipe.authorLastName}`.trim()}</Link></>}
               {showAuthor && recipe.totalTime && " · "}
               {recipe.totalTime}
+              {(showAuthor || recipe.totalTime) && recipe.lastUsedOn && " · "}
+              {recipe.lastUsedOn && `Last used ${formatDay(recipe.lastUsedOn)}`}
             </p>
           </li>
         ))}

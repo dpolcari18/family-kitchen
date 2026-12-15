@@ -67,7 +67,7 @@ export async function listRecipes(scope: Scope, { q, sort, page }: Listing) {
 
     const items = await tx.select({
       id: recipes.id, title: recipes.title, description: recipes.description, totalTime: recipes.totalTime,
-      authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
+      lastUsedOn: recipes.lastUsedOn, authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
     }).from(recipes).innerJoin(users, eq(users.id, recipes.authorId))
       .where(where).orderBy(order, asc(recipes.id))
       .limit(PAGE_SIZE).offset((current - 1) * PAGE_SIZE);
@@ -84,6 +84,7 @@ export async function getRecipe(recipeId: string) {
       id: recipes.id, title: recipes.title, description: recipes.description,
       ingredients: recipes.ingredients, steps: recipes.steps,
       servings: recipes.servings, totalTime: recipes.totalTime, createdAt: recipes.createdAt,
+      lastUsedOn: recipes.lastUsedOn,
       authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
     }).from(recipes).innerJoin(users, eq(users.id, recipes.authorId))
       .where(and(eq(recipes.id, recipeId), visibleTo(me.id)));
@@ -146,6 +147,17 @@ export async function deleteRecipe(recipeId: string) {
     const gone = await tx.delete(recipes)
       .where(and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id))).returning({ id: recipes.id });
     if (!gone.length) throw new AppError("not_found");
+  });
+}
+
+/** The author records the day they last cooked it (YYYY-MM-DD), or clears it with null. */
+export async function setLastUsed(recipeId: string, day: string | null) {
+  const me = await requireUser();
+  checkId(recipeId);
+  await withUser(me.id, async (tx) => {
+    const changed = await tx.update(recipes).set({ lastUsedOn: day })
+      .where(and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id))).returning({ id: recipes.id });
+    if (!changed.length) throw new AppError("not_found");
   });
 }
 

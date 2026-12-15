@@ -174,6 +174,22 @@ export async function setFavorite(recipeId: string, favorite: boolean) {
   revalidatePath(`/recipes/${recipeId}`);
 }
 
+// A calendar day from the person's own device, so "today" matches their clock.
+// Allow one day ahead of the server for people east of it.
+const usedOn = z.iso.date("Please choose a day.").refine((day) => {
+  const latest = new Date(Date.now() + 36 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return day >= "1900-01-01" && day <= latest;
+}, "Please choose a day that has already happened.");
+
+export async function markUsed(recipeId: string, _: FormState, form: FormData): Promise<FormState> {
+  const parsed = z.object({ day: usedOn }).safeParse({ day: form.get("day") });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  const result = await attempt(() => recipes.setLastUsed(id.parse(recipeId), parsed.data.day));
+  if ("error" in result) return result;
+  revalidatePath("/", "layout");
+  return { done: "Saved." };
+}
+
 /* ---------- My account ---------- */
 
 const personName = z.object({

@@ -103,6 +103,16 @@ describe.each([
     await as(mark, () => R.deleteRecipe(markShared));
   });
 
+  test("only the author records when a recipe was last used", async () => {
+    for (const who of [olive, bridget, stranger])
+      await expect(as(who, () => R.setLastUsed(markShared, "2026-12-01"))).rejects.toMatchObject(notFound);
+    expect(await as(olive, () => R.getRecipe(markShared))).toMatchObject({ lastUsedOn: null });
+    await as(mark, () => R.setLastUsed(markShared, "2026-12-01"));
+    expect(await as(olive, () => R.getRecipe(markShared))).toMatchObject({ lastUsedOn: "2026-12-01" });
+    const [item] = (await as(olive, () => R.listRecipes({ kind: "person", personId: mark }, everything))).items;
+    expect(item.lastUsedOn).toBe("2026-12-01");
+  });
+
   test("recipes can only be shared with families you are in, and nothing is half-saved", async () => {
     await expect(as(mark, () => R.createRecipe(input([rossi, chen])))).rejects.toMatchObject(notFound);
     expect((await admin.query("SELECT 1 FROM recipes WHERE title = 'New'")).rowCount).toBe(0);

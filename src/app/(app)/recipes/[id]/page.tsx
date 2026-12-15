@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteRecipe, removeFromFamily, setFavorite } from "@/app/actions";
 import { ConfirmButton } from "@/components/confirm-button";
+import { MarkUsedForm } from "@/components/mark-used-form";
 import { SubmitButton } from "@/components/submit-button";
+import { formatDay } from "@/lib/dates";
 import { getRecipe } from "@/server/dal/recipes";
 import { orNotFound } from "@/server/page";
 
@@ -26,6 +28,7 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
             {recipe.isMine ? "you" : `${recipe.authorFirstName} ${recipe.authorLastName}`.trim()}</Link>
           {recipe.servings && <> · Serves {recipe.servings}</>}
           {recipe.totalTime && <> · {recipe.totalTime}</>}
+          {recipe.lastUsedOn && <> · Last used {formatDay(recipe.lastUsedOn)}</>}
         </p>
         {recipe.description && <p className="max-w-2xl text-xl break-words whitespace-pre-line">{recipe.description}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -35,6 +38,7 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
           </form>
           {recipe.isMine && <Link className="button-plain" href={`/recipes/${id}/edit`}>Change recipe</Link>}
         </div>
+        {recipe.isMine && <MarkUsedForm recipeId={id} />}
       </header>
 
       <div className="grid gap-10 md:grid-cols-[2fr_3fr]">
