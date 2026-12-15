@@ -38,7 +38,7 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
           </form>
           {recipe.isMine && <Link className="button-plain" href={`/recipes/${id}/edit`}>Change recipe</Link>}
         </div>
-        {recipe.isMine && <MarkUsedForm recipeId={id} />}
+        {recipe.isMine && <MarkUsedForm recipeId={id} lastUsedOn={recipe.lastUsedOn} />}
       </header>
 
       <div className="grid gap-10 md:grid-cols-[2fr_3fr]">

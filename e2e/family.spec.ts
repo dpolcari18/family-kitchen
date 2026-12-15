@@ -74,12 +74,14 @@ test("from an empty account to a shared recipe, through an invitation", async ({
   await expect(page.getByRole("listitem").filter({ hasText: /^(1 onion|Chop|Simmer)$/ })).toHaveCount(3);
   await checkPage(page);
 
-  // Nonna records when she last made it; it starts on today.
-  await expect(page.getByLabel("Day you last made it")).not.toHaveValue("");
+  // Nonna records when she last made it. It saves by itself and says so.
+  await expect(page.getByLabel("Day you last made it")).toHaveValue("");
   await page.getByLabel("Day you last made it").fill("2026-11-29");
-  await page.getByRole("button", { name: "Save last used" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved. Last made November 29, 2026." })).toBeVisible();
   await expect(page.getByText("Last used November 29, 2026")).toBeVisible();
   await checkPage(page);
+  await page.reload();
+  await expect(page.getByLabel("Day you last made it")).toHaveValue("2026-11-29");
 
   // The link is spent.
   await page.goto(link);

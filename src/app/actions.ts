@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { formatDay } from "@/lib/dates";
 import { auth } from "@/server/auth";
 import { AppError, type Problem } from "@/server/dal/errors";
 import * as families from "@/server/dal/families";
@@ -187,7 +188,7 @@ export async function markUsed(recipeId: string, _: FormState, form: FormData): 
   const result = await attempt(() => recipes.setLastUsed(id.parse(recipeId), parsed.data.day));
   if ("error" in result) return result;
   revalidatePath("/", "layout");
-  return { done: "Saved." };
+  return { done: `Saved. Last made ${formatDay(parsed.data.day)}.` };
 }
 
 /* ---------- My account ---------- */

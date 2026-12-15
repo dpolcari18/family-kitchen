@@ -1,30 +1,46 @@
 "use client";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useTransition } from "react";
 import { markUsed } from "@/app/actions";
 import { localToday } from "@/lib/dates";
-import { SubmitButton } from "./submit-button";
 
-/** For the recipe's author: record the day they last made it. Starts on today. */
-export function MarkUsedForm({ recipeId }: { recipeId: string }) {
+/** For the recipe's author: the day they last made it. Saves on its own when changed. */
+export function MarkUsedForm({ recipeId, lastUsedOn }: { recipeId: string; lastUsedOn: string | null }) {
   const [state, action] = useActionState(markUsed.bind(null, recipeId), {});
+  const [saving, startSaving] = useTransition();
   const input = useRef<HTMLInputElement>(null);
-  // "Today" depends on the person's clock, so fill it in on their device.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // "Today" depends on the person's clock, so the limit is set on their device.
   useEffect(() => {
-    if (!input.current) return;
-    input.current.max = localToday();
-    if (!input.current.value) input.current.value = localToday();
+    if (input.current) input.current.max = localToday();
+    return () => clearTimeout(timer.current);
   }, []);
+
+  function save() {
+    clearTimeout(timer.current);
+    const field = input.current;
+    // Typing a date passes through half-finished ones (year "0002"); wait for a whole, sensible day.
+    if (!field?.value || !field.validity.valid) return;
+    const form = new FormData();
+    form.set("day", field.value);
+    startSaving(() => action(form));
+  }
+
   const error = state.fields?.day ?? state.error;
   return (
-    <form action={action} className="flex flex-wrap items-end gap-3">
+    <form onSubmit={(event) => { event.preventDefault(); save(); }} className="flex flex-wrap items-end gap-3">
       <div>
         <label className="label" htmlFor="day">Day you last made it</label>
         {error && <p id="day-error" role="alert" className="mb-2 font-semibold text-brick">{error}</p>}
         <input ref={input} id="day" name="day" type="date" required min="1900-01-01" className="field"
+          defaultValue={lastUsedOn ?? undefined}
+          onChange={() => { clearTimeout(timer.current); timer.current = setTimeout(save, 700); }}
+          onBlur={save}
           aria-describedby={error ? "day-error" : undefined} aria-invalid={error ? true : undefined} />
       </div>
-      <SubmitButton className="button-plain">Save last used</SubmitButton>
-      <p role="status" className="self-center font-semibold text-leaf empty:hidden">{state.done}</p>
+      <p role="status" className="min-h-13 content-center font-semibold text-leaf empty:hidden">
+        {saving ? "Saving…" : !error && state.done}
+      </p>
     </form>
   );
 }
