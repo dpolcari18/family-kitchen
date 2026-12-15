@@ -1,26 +1,42 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --color-paper: #fdfaf4;
+  --color-ink: #2a211b;
+  --color-soft: #5f5147;   /* secondary text, still over 7:1 on paper */
+  --color-line: #8d7d70;   /* borders of things you can use, over 3:1 */
+  --color-rule: #e3d8ca;   /* decoration only */
+  --color-leaf: #285c3c;
+  --color-leaf-dark: #1c442b;
+  --color-tint: #eef3ea;
+  --color-brick: #9b2c1f;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+@layer base {
+  /* A percentage, so a larger size chosen in the browser still applies. */
+  html { font-size: 112.5%; color-scheme: light; }
+  body { @apply min-h-dvh bg-paper font-sans leading-relaxed text-ink; }
+  h1, h2, h3 { @apply font-serif leading-tight font-bold text-balance; }
+  h1 { @apply text-3xl sm:text-4xl; }
+  h2 { @apply text-2xl; }
+  :focus-visible { outline: 4px solid #1d5fbf; outline-offset: 3px; }
+  button, summary, select { cursor: pointer; }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer components {
+  .button, .button-plain, .button-danger {
+    @apply inline-flex min-h-13 items-center justify-center rounded-lg border-2 px-6 py-2
+      text-center font-semibold disabled:opacity-60;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  .button { @apply border-leaf bg-leaf text-white hover:border-leaf-dark hover:bg-leaf-dark; }
+  .button-plain { @apply border-line bg-white text-ink hover:border-ink; }
+  .button-danger { @apply border-brick bg-white text-brick hover:bg-brick hover:text-white; }
+  .field { @apply block min-h-13 w-full rounded-lg border-2 border-line bg-white px-4 py-2 text-ink; }
+  .label { @apply mb-1 block font-semibold; }
+  .hint { @apply mb-2 text-soft; }
+  .link { @apply text-leaf underline underline-offset-4 hover:text-leaf-dark; }
+  .notice { @apply rounded-lg border-2 border-leaf bg-tint p-5; }
+  .error { @apply rounded-lg border-2 border-brick bg-white p-4 font-semibold text-brick; }
 }

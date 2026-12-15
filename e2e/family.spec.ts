@@ -1,0 +1,211 @@
+import { expect, test } from "@playwright/test";
+import { addUser, checkPage, db, signInAs } from "./helpers";
+
+let problems: string[];
+test.beforeEach(async ({ page }) => {
+  await db.query("TRUNCATE users, families, verifications CASCADE");
+  problems = [];
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !m.text().includes("404")) problems.push(m.text()); });
+});
+test.afterEach(() => expect(problems).toEqual([])); // includes anything the security policy blocked
+
+async function family(name: string, owner: string, ...members: string[]) {
+  const id = (await db.query("INSERT INTO families (name) VALUES ($1) RETURNING id", [name])).rows[0].id as string;
+  await db.query("INSERT INTO memberships (family_id, user_id, role) VALUES ($1, $2, 'owner')", [id, owner]);
+  for (const m of members) await db.query("INSERT INTO memberships (family_id, user_id) VALUES ($1, $2)", [id, m]);
+  return id;
+}
+async function recipe(author: string, familyId: string | null, title: string, minutesAgo = 0) {
+  const { rows } = await db.query(`INSERT INTO recipes (author_id, title, ingredients, steps, created_at)
+    VALUES ($1, $2, 'flour', 'mix', now() - make_interval(mins => $3)) RETURNING id`, [author, title, minutesAgo]);
+  if (familyId) await db.query(`INSERT INTO recipe_families VALUES ($1, $2, now() - make_interval(mins => $3))`, [rows[0].id, familyId, minutesAgo]);
+  return rows[0].id as string;
+}
+
+test("from an empty account to a shared recipe, through an invitation", async ({ page, context }) => {
+  const olive = await addUser("Olive");
+  const grandma = await addUser("Nonna");
+
+  await signInAs(context, olive);
+  await page.goto("/");
+  await checkPage(page);
+  await page.getByLabel("Family name").fill("The Rossi family");
+  await page.getByRole("button", { name: "Create family" }).click();
+  await expect(page.getByRole("heading", { name: "The Rossi family" })).toBeVisible();
+  await checkPage(page);
+
+  await page.getByRole("link", { name: "People and invitations" }).click();
+  await page.getByRole("button", { name: "Create an invitation link" }).click();
+  const link = await page.getByLabel("Your new invitation link").inputValue();
+  expect(link).toMatch(/^http:\/\/localhost:3100\/invite\/[\w-]{43}$/);
+  await checkPage(page);
+
+  // Signed out: the invitation explains itself and leads to Google.
+  await context.clearCookies();
+  await page.goto(link);
+  await expect(page.getByText("Olive has invited you")).toBeVisible();
+  await checkPage(page);
+  let google = "";
+  await page.route("https://accounts.google.com/**", (route) => { google = route.request().url(); return route.fulfill({ body: "Google" }); });
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await page.waitForURL("https://accounts.google.com/**");
+  expect(new URL(google).searchParams.get("redirect_uri")).toBe("http://localhost:3100/api/auth/callback/google");
+  const waiting = (await context.cookies("http://localhost:3100")).find((c) => c.name === "kitchen_invite");
+  expect(waiting).toMatchObject({ httpOnly: true, sameSite: "Lax" });
+
+  // Back from Google: join, then add a recipe.
+  await signInAs(context, grandma);
+  await context.addCookies([waiting!]);
+  await page.goto("/join");
+  await page.getByRole("button", { name: "Join The Rossi family" }).click();
+  await expect(page.getByText("No recipes yet")).toBeVisible();
+  await page.getByRole("link", { name: "Add a recipe" }).click();
+  await expect(page.getByRole("checkbox", { name: "The Rossi family" })).toBeChecked();
+  await checkPage(page);
+  await page.getByLabel("Recipe name").fill("Sunday <b>gravy</b>");
+  await page.getByLabel("Ingredients").fill("2 cans tomatoes\n- 1 onion");
+  await page.reload(); // an accidental refresh
+  await expect(page.getByText("We kept what you were typing")).toBeVisible();
+  await expect(page.getByLabel("Recipe name")).toHaveValue("Sunday <b>gravy</b>");
+  await page.getByLabel("Steps").fill("1. Chop\n2. Simmer");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("heading", { name: "Sunday <b>gravy</b>" })).toBeVisible(); // shown as plain text
+  await expect(page.getByRole("listitem").filter({ hasText: /^(1 onion|Chop|Simmer)$/ })).toHaveCount(3);
+  await checkPage(page);
+
+  // The link is spent.
+  await page.goto(link);
+  await expect(page.getByRole("heading", { name: "This invitation no longer works" })).toBeVisible();
+
+  // Olive sees it, favorites it, and visits Nonna's page.
+  await signInAs(context, olive);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Sunday" }).click();
+  await page.getByRole("button", { name: "Add to favorites" }).click();
+  await expect(page.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
+  await page.getByRole("link", { name: "Favorites", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Favorites" })).toBeVisible();
+  await page.getByRole("link", { name: "Nonna Rossi" }).click();
+  await expect(page.getByRole("heading", { name: "Recipes from Nonna Rossi" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sunday" })).toBeVisible();
+  await checkPage(page);
+});
+
+test("search, sort and pages, with a working Back button", async ({ page, context }) => {
+  const olive = await addUser("Olive");
+  const id = await family("Rossi", olive);
+  for (let i = 1; i <= 15; i++) await recipe(olive, id, `Soup ${String(i).padStart(2, "0")}`, i);
+  await recipe(olive, id, "Apple tart", 60);
+  await signInAs(context, olive);
+  await page.goto("/");
+  await expect(page.getByText("Recipes 1 to 12 of 16")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Soup 01");
+  await checkPage(page);
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(page.getByText("Page 2 of 2")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText("Page 1 of 2")).toBeVisible();
+  await page.getByLabel("Sort by").selectOption("A to Z");
+  await expect(page.getByRole("heading", { level: 2 }).first()).toHaveText("Apple tart");
+  await page.getByLabel("Search recipes").fill("tart");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText("1 recipe", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
+  await page.getByLabel("Search recipes").fill("zzz");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText("Nothing found for “zzz”")).toBeVisible();
+  await page.getByRole("link", { name: "My recipes" }).click();
+  await expect(page.getByRole("heading", { name: "My recipes" })).toBeVisible();
+  await expect(page.getByText("Recipes 1 to 12 of 16")).toBeVisible();
+});
+
+test("changing and deleting a recipe", async ({ page, context }) => {
+  const olive = await addUser("Olive");
+  const id = await family("Rossi", olive);
+  const soup = await recipe(olive, id, "Soup");
+  await signInAs(context, olive);
+  await page.goto(`/recipes/${soup}`);
+  await page.getByRole("link", { name: "Change recipe" }).click();
+  await page.getByLabel("Recipe name").fill("Better soup");
+  await page.getByRole("checkbox", { name: "Rossi" }).uncheck();
+  await expect(page.getByText("only you will see this recipe")).toBeVisible();
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText("Only you can see this recipe")).toBeVisible();
+  await page.getByRole("button", { name: "Delete recipe" }).click();
+  await checkPage(page);
+  await page.getByRole("button", { name: "No, go back" }).click();
+  await expect(page.getByRole("heading", { name: "Better soup" })).toBeVisible();
+  await page.getByRole("button", { name: "Delete recipe" }).click();
+  await page.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(page.getByText("You haven’t added any recipes yet")).toBeVisible();
+});
+
+test("outsiders get the same answer for private and missing pages", async ({ page, context }) => {
+  const [olive, mark] = [await addUser("Olive"), await addUser("Mark")];
+  const id = await family("Rossi", olive);
+  const soup = await recipe(olive, id, "Secret soup");
+  for (const path of ["/", `/families/${id}`, `/recipes/${soup}`, `/people/${olive}`, "/account"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/sign-in$/);
+  }
+  await checkPage(page);
+  await signInAs(context, mark);
+  const missing = "00000000-0000-4000-8000-000000000000";
+  for (const path of [`/families/${id}`, `/families/${id}/members`, `/recipes/${soup}`, `/recipes/${soup}/edit`,
+    `/people/${olive}`, `/recipes/${missing}`, "/recipes/nonsense"]) {
+    const response = await page.goto(path);
+    expect(response!.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "We couldn’t find that page" })).toBeVisible();
+    expect(await page.content()).not.toContain("Secret soup");
+  }
+});
+
+test("people and account pages", async ({ page, context }) => {
+  const [olive, mark] = [await addUser("Olive"), await addUser("Mark")];
+  const id = await family("Rossi", olive, mark);
+  await family("Chen", olive);
+  await signInAs(context, olive);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Chen", exact: true }).click(); // the family switcher
+  await expect(page.getByRole("heading", { name: "Chen" })).toBeVisible();
+  await page.goto(`/families/${id}/members`);
+  await page.getByRole("button", { name: "Leave Rossi" }).click();
+  await page.getByRole("button", { name: "Yes, leave" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "only organizer" })).toBeVisible();
+  await page.getByRole("button", { name: "No, go back" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, remove" }).click();
+  await expect(page.getByRole("link", { name: "Mark Rossi" })).toHaveCount(0);
+
+  await page.goto("/account");
+  await checkPage(page);
+  await page.getByLabel("First name").fill("Olivia");
+  await page.getByRole("button", { name: "Save my name" }).click();
+  await expect(page.getByText("Name saved.")).toBeVisible();
+  expect((await db.query("SELECT name FROM users WHERE id = $1", [olive])).rows[0].name).toBe("Olivia Rossi");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect((await db.query("SELECT 1 FROM sessions WHERE user_id = $1", [olive])).rowCount).toBe(0);
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/sign-in$/);
+
+  await signInAs(context, mark);
+  await page.goto("/account");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.getByRole("button", { name: "Yes, delete everything" }).click();
+  await expect(page.getByText("have been deleted")).toBeVisible();
+  expect((await db.query("SELECT 1 FROM users WHERE id = $1", [mark])).rowCount).toBe(0);
+});
+
+test("security headers, and only the sign-in endpoints we use", async ({ request }) => {
+  const response = await request.get("/sign-in");
+  const headers = response.headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["content-security-policy"]).not.toContain("unsafe");
+  expect(headers["x-robots-tag"]).toContain("noindex");
+  expect(headers["cache-control"]).toContain("no-store");
+  expect(headers["x-powered-by"]).toBeUndefined();
+  for (const path of ["sign-up/email", "update-user", "change-email", "link-social", "list-sessions", "sign-in/social"])
+    expect((await request.post(`/api/auth/${path}`, { data: {} })).status()).toBe(404);
+});

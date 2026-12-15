@@ -1,0 +1,198 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { auth } from "@/server/auth";
+import { AppError, type Problem } from "@/server/dal/errors";
+import * as families from "@/server/dal/families";
+import * as people from "@/server/dal/people";
+import * as recipes from "@/server/dal/recipes";
+import { env } from "@/server/env";
+import { INVITE_COOKIE } from "@/server/invite-token";
+
+// Anyone can call these directly, not just our buttons. Permission checks are
+// in the data access layer; this file checks the shape of what was sent.
+
+export type FormState = { error?: string; fields?: Record<string, string>; done?: string };
+
+const MESSAGES: Record<Problem, string> = {
+  not_found: "Sorry, that is no longer available. Please go back and try again.",
+  last_owner: "You are the only organizer of a family. Make someone else an organizer first, then try again.",
+  invite_invalid: "This invitation has expired or was already used. Please ask for a new one.",
+};
+
+/** Run something, turning expected problems into a message for the person. */
+async function attempt<T>(work: () => Promise<T>): Promise<{ ok: T } | { error: string }> {
+  try {
+    return { ok: await work() };
+  } catch (error) {
+    if (error instanceof AppError) return { error: MESSAGES[error.problem] };
+    throw error;
+  }
+}
+
+const id = z.uuid();
+const text = (max: number) => z.string().trim().max(max, `Please keep this under ${max} characters.`)
+  .transform((value) => value.replace(/\r\n/g, "\n"));
+const required = (message: string, max: number) => text(max).pipe(z.string().min(1, message));
+
+function fieldErrors(error: z.ZodError): FormState {
+  const fields: Record<string, string> = {};
+  for (const issue of error.issues) fields[String(issue.path[0])] ??= issue.message;
+  return { error: "Please check the highlighted boxes.", fields };
+}
+
+/* ---------- Signing in and out ---------- */
+
+export async function continueWithGoogle(inviteToken: string | null) {
+  const invited = inviteToken !== null && (await families.previewInvite(inviteToken)) !== null;
+  if (invited) {
+    (await cookies()).set(INVITE_COOKIE, inviteToken, {
+      httpOnly: true, sameSite: "lax", secure: env("BETTER_AUTH_URL").startsWith("https:"), maxAge: 60 * 60, path: "/",
+    });
+  }
+  const { url } = await auth().api.signInSocial({
+    body: { provider: "google", callbackURL: invited ? "/join" : "/" },
+    headers: await headers(),
+  });
+  if (!url) throw new Error("Google sign-in is unavailable");
+  redirect(url);
+}
+
+export async function signOut() {
+  await auth().api.signOut({ headers: await headers() });
+  redirect("/sign-in");
+}
+
+/* ---------- Families ---------- */
+
+const familyName = z.object({ name: required("Please give your family a name.", 80) });
+
+export async function createFamily(_: FormState, form: FormData): Promise<FormState> {
+  const parsed = familyName.safeParse({ name: form.get("name") });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  redirect(`/families/${await families.createFamily(parsed.data.name)}`);
+}
+
+export async function renameFamily(familyId: string, _: FormState, form: FormData): Promise<FormState> {
+  const parsed = familyName.safeParse({ name: form.get("name") });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  const result = await attempt(() => families.renameFamily(id.parse(familyId), parsed.data.name));
+  if ("error" in result) return result;
+  revalidatePath("/", "layout");
+  return { done: "Name saved." };
+}
+
+export async function acceptInvite(token: string, _: FormState): Promise<FormState> {
+  void _;
+  const result = await attempt(() => families.acceptInvite(token));
+  if ("error" in result) return result;
+  (await cookies()).delete(INVITE_COOKIE);
+  redirect(`/families/${result.ok}`);
+}
+
+export async function createInvite(familyId: string, _: FormState): Promise<FormState & { link?: string }> {
+  void _;
+  const result = await attempt(() => families.createInvite(id.parse(familyId)));
+  if ("error" in result) return result;
+  revalidatePath(`/families/${familyId}/members`);
+  return { link: new URL(`/invite/${result.ok}`, env("BETTER_AUTH_URL")).href };
+}
+
+export async function cancelInvite(familyId: string, inviteId: string): Promise<FormState> {
+  const result = await attempt(() => families.cancelInvite(id.parse(familyId), id.parse(inviteId)));
+  revalidatePath(`/families/${familyId}/members`);
+  return "error" in result ? result : {};
+}
+
+export async function makeOwner(familyId: string, userId: string): Promise<FormState> {
+  const result = await attempt(() => families.makeOwner(id.parse(familyId), id.parse(userId)));
+  revalidatePath(`/families/${familyId}/members`);
+  return "error" in result ? result : {};
+}
+
+export async function removeMember(familyId: string, userId: string): Promise<FormState> {
+  const result = await attempt(() => families.removeMember(id.parse(familyId), id.parse(userId)));
+  revalidatePath(`/families/${familyId}/members`);
+  return "error" in result ? result : {};
+}
+
+export async function leaveFamily(familyId: string): Promise<FormState> {
+  const result = await attempt(() => families.leaveFamily(id.parse(familyId)));
+  if ("error" in result) return result;
+  redirect("/");
+}
+
+/* ---------- Recipes ---------- */
+
+const recipe = z.object({
+  title: required("Please give the recipe a name.", 120),
+  ingredients: required("Please add at least one ingredient.", 10_000),
+  steps: required("Please add at least one step.", 20_000),
+  description: text(1000),
+  servings: text(40),
+  totalTime: text(40),
+  familyIds: z.array(id).max(50),
+});
+
+/** Saves a new recipe, or changes an existing one when recipeId is given. */
+export async function saveRecipe(
+  recipeId: string | null, _: FormState, form: FormData,
+): Promise<FormState & { savedId?: string }> {
+  const parsed = recipe.safeParse({
+    ...Object.fromEntries(["title", "ingredients", "steps", "description", "servings", "totalTime"]
+      .map((name) => [name, form.get(name) ?? ""])),
+    familyIds: form.getAll("familyIds"),
+  });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  const result = await attempt(async () => {
+    if (!recipeId) return recipes.createRecipe(parsed.data);
+    await recipes.updateRecipe(id.parse(recipeId), parsed.data);
+    return recipeId;
+  });
+  if ("error" in result) return result;
+  revalidatePath("/", "layout");
+  return { savedId: result.ok };
+}
+
+export async function deleteRecipe(recipeId: string): Promise<FormState> {
+  const result = await attempt(() => recipes.deleteRecipe(id.parse(recipeId)));
+  if ("error" in result) return result;
+  redirect("/my-recipes");
+}
+
+export async function removeFromFamily(recipeId: string, familyId: string): Promise<FormState> {
+  const result = await attempt(() => recipes.removeFromFamily(id.parse(recipeId), id.parse(familyId)));
+  if ("error" in result) return result;
+  redirect(`/families/${familyId}`);
+}
+
+export async function setFavorite(recipeId: string, favorite: boolean) {
+  await attempt(() => recipes.setFavorite(id.parse(recipeId), favorite === true));
+  revalidatePath(`/recipes/${recipeId}`);
+}
+
+/* ---------- My account ---------- */
+
+const personName = z.object({
+  firstName: required("Please enter your first name.", 60),
+  lastName: text(60),
+});
+
+export async function renameMe(_: FormState, form: FormData): Promise<FormState> {
+  const parsed = personName.safeParse({ firstName: form.get("firstName"), lastName: form.get("lastName") });
+  if (!parsed.success) return fieldErrors(parsed.error);
+  await people.renameMe(parsed.data.firstName, parsed.data.lastName);
+  revalidatePath("/", "layout");
+  return { done: "Name saved." };
+}
+
+export async function deleteMyAccount(): Promise<FormState> {
+  const result = await attempt(() => people.deleteMyAccount());
+  if ("error" in result) return result;
+  const jar = await cookies();
+  for (const { name } of jar.getAll()) if (name.includes("better-auth")) jar.delete({ name, path: "/", secure: name.startsWith("__Secure-") });
+  redirect("/sign-in?goodbye=1");
+}
