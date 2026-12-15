@@ -23,6 +23,7 @@ export default defineConfig({
       BETTER_AUTH_SECRET: SECRET,
       GOOGLE_CLIENT_ID: "test-client",
       GOOGLE_CLIENT_SECRET: "test-secret",
+      DEV_SIGN_IN: "1", // switched on to prove a production build ignores it
     },
   },
 });

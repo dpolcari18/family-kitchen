@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FrontDoor } from "@/components/front-door";
-import { GoogleButton } from "@/components/google-button";
+import { SignInOptions } from "@/components/sign-in-options";
 import { JoinButton } from "@/components/join-button";
 import { previewInvite } from "@/server/dal/families";
 import { getViewer } from "@/server/session";
@@ -24,7 +24,7 @@ export async function Invitation({ token }: { token: string }) {
           <JoinButton token={token} familyName={invite.familyName} />
           <p className="text-soft">You are signed in as {viewer.firstName} ({viewer.email}).</p>
         </>
-      ) : <GoogleButton inviteToken={token} />}
+      ) : <SignInOptions inviteToken={token} />}
     </FrontDoor>
   );
 }

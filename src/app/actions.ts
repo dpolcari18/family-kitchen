@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { formatDay } from "@/lib/dates";
 import { auth } from "@/server/auth";
@@ -10,8 +10,10 @@ import { AppError, type Problem } from "@/server/dal/errors";
 import * as families from "@/server/dal/families";
 import * as people from "@/server/dal/people";
 import * as recipes from "@/server/dal/recipes";
+import { startDevSession } from "@/server/dev-sign-in";
 import { env } from "@/server/env";
 import { INVITE_COOKIE } from "@/server/invite-token";
+import { devSignInEnabled } from "@/server/sign-in-methods";
 
 // Anyone can call these directly, not just our buttons. Permission checks are
 // in the data access layer; this file checks the shape of what was sent.
@@ -47,19 +49,42 @@ function fieldErrors(error: z.ZodError): FormState {
 
 /* ---------- Signing in and out ---------- */
 
-export async function continueWithGoogle(inviteToken: string | null) {
+/** Keeps a working invitation link for an hour, so /join can offer it after signing in. */
+async function rememberInvite(inviteToken: string | null) {
   const invited = inviteToken !== null && (await families.previewInvite(inviteToken)) !== null;
   if (invited) {
     (await cookies()).set(INVITE_COOKIE, inviteToken, {
       httpOnly: true, sameSite: "lax", secure: env("BETTER_AUTH_URL").startsWith("https:"), maxAge: 60 * 60, path: "/",
     });
   }
+  return invited;
+}
+
+export async function continueWithGoogle(inviteToken: string | null) {
+  const invited = await rememberInvite(inviteToken);
   const { url } = await auth().api.signInSocial({
     body: { provider: "google", callbackURL: invited ? "/join" : "/" },
     headers: await headers(),
   });
   if (!url) throw new Error("Google sign-in is unavailable");
   redirect(url);
+}
+
+const devChoice = z.union([
+  z.object({ userId: id }),
+  z.object({ firstName: required("Please type a first name.", 60) }),
+]);
+
+/** Only on this computer: see src/server/sign-in-methods.ts. */
+export async function signInForDev(inviteToken: string | null, form: FormData) {
+  if (!devSignInEnabled()) notFound();
+  const userId = form.get("userId");
+  const parsed = devChoice.safeParse(userId ? { userId } : { firstName: form.get("firstName") ?? "" });
+  if (!parsed.success) redirect("/sign-in?error=dev");
+  const invited = await rememberInvite(inviteToken);
+  const cookie = await startDevSession(parsed.data);
+  (await cookies()).set(cookie.name, cookie.value, cookie.options);
+  redirect(invited ? "/join" : "/");
 }
 
 export async function signOut() {

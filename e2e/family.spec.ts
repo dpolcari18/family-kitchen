@@ -214,6 +214,13 @@ test("people and account pages", async ({ page, context }) => {
   expect((await db.query("SELECT 1 FROM users WHERE id = $1", [mark])).rowCount).toBe(0);
 });
 
+test("a production build has no dev sign-in, even with DEV_SIGN_IN=1", async ({ page }) => {
+  await page.goto("/sign-in");
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(page.getByText("Sign in as…")).toHaveCount(0);
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+});
+
 test("security headers, and only the sign-in endpoints we use", async ({ request }) => {
   const response = await request.get("/sign-in");
   const headers = response.headers();

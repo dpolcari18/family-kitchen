@@ -32,9 +32,10 @@ const defaults: Record<string, () => string> = {
   AUTH_DATABASE_URL: () => urlFor("kitchen_auth"),
   BETTER_AUTH_URL: () => (launch ? "" : "http://localhost:3001"),
   BETTER_AUTH_SECRET: secret,
-  GOOGLE_CLIENT_ID: () => "",
-  GOOGLE_CLIENT_SECRET: () => "",
-  BOOTSTRAP_OWNER_EMAIL: () => "",
+  // On this computer, "Sign in as…" replaces Google (see src/server/sign-in-methods.ts).
+  ...(launch
+    ? { GOOGLE_CLIENT_ID: () => "", GOOGLE_CLIENT_SECRET: () => "", BOOTSTRAP_OWNER_EMAIL: () => "" }
+    : { DEV_SIGN_IN: () => "1" }),
 };
 const settings = Object.entries(defaults).map(([name, make]) => [name, current[name] || make()] as const);
 const extra = Object.entries(current).filter(([name]) => !(name in defaults));

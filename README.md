@@ -9,11 +9,22 @@ Needs Node 22 and Postgres (`brew install postgresql`).
 1. `npm install`
 2. `npm run setup`, which writes `.env.local`
 3. `npm run db:start`, then `npm run db:migrate`
-4. Create Google sign-in details (below) and put them in `.env.local`, along with your own Google
-   address as `BOOTSTRAP_OWNER_EMAIL`. That lets you in without an invitation.
+4. Optionally `npm run db:seed`, which adds the Rossi family: Rosa (the organizer) and Marco, with
+   a few shared recipes. Running it again resets just those two and their recipes.
 5. `npm run dev`, then open http://localhost:3001
 
-The site always uses port 3001, because the address has to match the one registered with Google exactly.
+No Google details are needed here. The sign-in page shows **Sign in as…** instead: pick someone
+already in the local database, or type a first name to add a new person (with a made-up
+`@family-kitchen.test` address). That makes it easy to try the site as several relatives.
+
+This works only when all three hold: the site runs with `npm run dev`, `.env.local` has
+`DEV_SIGN_IN="1"` (which `npm run setup` writes, and `setup:launch` never does), and
+`BETTER_AUTH_URL` is a localhost address. A production build (`next build`, Vercel) always has it
+off, and `npm run test:e2e` checks that.
+
+To try real Google sign-in locally, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (below) to
+`.env.local`; both buttons then appear. The site always uses port 3001, because the address has to
+match the one registered with Google exactly.
 
 `npm run db:stop` stops the local database.
 
@@ -26,7 +37,7 @@ In the [Google Cloud console](https://console.cloud.google.com/):
 2. Create an OAuth client of type **Web application** with these redirect addresses:
    - `http://localhost:3001/api/auth/callback/google`
    - `https://YOUR-SITE/api/auth/callback/google` (once you know it)
-3. Copy the client ID and secret into the settings file.
+3. Copy the client ID and secret into `.env.launch` (and `.env.local` if you want Google there too).
 
 While the app is in "Testing", only test users you list can sign in. Switch it to
 **In production** before inviting family.
@@ -37,13 +48,15 @@ While the app is in "Testing", only test users you list can sign in. Switch it t
    `.env.launch`, as `ADMIN_DATABASE_URL="..."`.
 2. `npm run setup:launch` creates the restricted roles' passwords and the cookie secret.
 3. `npm run db:migrate:launch` creates the tables and access rules.
-4. **Vercel:** import the repository. Add every setting from `.env.launch` to the Production
+4. Create Google sign-in details (above) and put them in `.env.launch`, along with your own Google
+   address as `BOOTSTRAP_OWNER_EMAIL`. That lets you in without an invitation.
+5. **Vercel:** import the repository. Add every setting from `.env.launch` to the Production
    environment **except `ADMIN_DATABASE_URL`**, which the website must never have.
    `BETTER_AUTH_URL` is the site's address, starting with `https://`.
-5. Add the site's redirect address to the Google client, and switch Google to "In production".
-6. In Vercel's firewall, add a rate limit for paths starting with `/api/auth`, `/invite` and
+6. Add the site's redirect address to the Google client, and switch Google to "In production".
+7. In Vercel's firewall, add a rate limit for paths starting with `/api/auth`, `/invite` and
    `/sign-in` (for example 30 requests a minute per IP address).
-7. Sign in yourself, create the family, then remove `BOOTSTRAP_OWNER_EMAIL` from Vercel and redeploy.
+8. Sign in yourself, create the family, then remove `BOOTSTRAP_OWNER_EMAIL` from Vercel and redeploy.
 
 Run `npm run db:migrate:launch` again whenever a new file appears in `drizzle/`.
 
