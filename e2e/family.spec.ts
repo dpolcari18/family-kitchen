@@ -76,8 +76,13 @@ test("from an empty account to a shared recipe, through an invitation", async ({
 
   // Nonna records when she last made it. It saves by itself and says so.
   await expect(page.getByLabel("Day you last made it")).toHaveValue("");
+  let saves = 0;
+  page.on("request", (request) => { if (request.headers()["next-action"]) saves++; });
   await page.getByLabel("Day you last made it").fill("2026-11-29");
   await expect(page.getByRole("status").filter({ hasText: "Saved. Last made November 29, 2026." })).toBeVisible();
+  await page.getByLabel("Day you last made it").blur(); // leaving the box doesn't save the same day again
+  await page.waitForTimeout(1000);
+  expect(saves).toBe(1);
   await expect(page.getByText("Last used November 29, 2026")).toBeVisible();
   await checkPage(page);
   await page.reload();

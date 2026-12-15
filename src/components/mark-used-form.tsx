@@ -9,6 +9,8 @@ export function MarkUsedForm({ recipeId, lastUsedOn }: { recipeId: string; lastU
   const [saving, startSaving] = useTransition();
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The day last sent, so leaving the box after a change doesn't save it twice.
+  const sent = useRef(lastUsedOn ?? "");
 
   // "Today" depends on the person's clock, so the limit is set on their device.
   useEffect(() => {
@@ -21,6 +23,8 @@ export function MarkUsedForm({ recipeId, lastUsedOn }: { recipeId: string; lastU
     const field = input.current;
     // Typing a date passes through half-finished ones (year "0002"); wait for a whole, sensible day.
     if (!field?.value || !field.validity.valid) return;
+    if (field.value === sent.current && !state.error) return; // already saved; after an error, let them retry
+    sent.current = field.value;
     const form = new FormData();
     form.set("day", field.value);
     startSaving(() => action(form));
