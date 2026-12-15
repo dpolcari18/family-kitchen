@@ -223,6 +223,11 @@ describe.each([
     expect(await list("pie", "az", 99)).toMatchObject({ page: 2 });
     expect(titles(await list("%"))).toEqual(["100% rye_bread"]);
     expect(titles(await list("e_b"))).toEqual(["100% rye_bread"]);
+    await addRecipe(bridget, "Lentil soup", [rossi]);
+    expect(titles(await list("bridget soup"))).toEqual(["Lentil soup"]);
+    expect(titles(await list("LENTIL test"))).toEqual(["Lentil soup"]);
+    expect(await list("mark soup")).toMatchObject({ total: 0 });
+    expect(await list("mark")).toMatchObject({ total: 15 });
     expect(await list("'; drop table recipes; --")).toMatchObject({ total: 0, pages: 1 });
   });
 });
