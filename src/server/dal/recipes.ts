@@ -19,12 +19,13 @@ const visibleTo = (userId: string) => or(
       where rf.recipe_id = ${recipes.id} and m.user_id = ${userId})`,
 )!;
 
-/** Every word must appear somewhere in the title, description or ingredients. */
+/** Every word must appear somewhere in the title, description, ingredients or author's name. */
 function matches(q: string): SQL | undefined {
   const words = q.split(/\s+/).filter(Boolean).slice(0, 8);
   return and(...words.map((word) => {
     const pattern = `%${word.replace(/[\\%_]/g, "\\$&")}%`;
-    return sql`concat_ws(' ', ${recipes.title}, ${recipes.description}, ${recipes.ingredients}) ilike ${pattern}`;
+    return sql`concat_ws(' ', ${recipes.title}, ${recipes.description}, ${recipes.ingredients},
+      ${users.firstName}, ${users.lastName}) ilike ${pattern}`;
   }));
 }
 
@@ -60,7 +61,8 @@ export async function listRecipes(scope: Scope, { q, sort, page }: Listing) {
     }
 
     const where = and(visibleTo(me.id), within, matches(q));
-    const [{ total }] = await tx.select({ total: count() }).from(recipes).where(where);
+    const [{ total }] = await tx.select({ total: count() }).from(recipes)
+      .innerJoin(users, eq(users.id, recipes.authorId)).where(where);
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     const current = Math.min(page, pages);
     const order = { newest: desc(added), oldest: asc(added), az: asc(sql`lower(${recipes.title})`) }[sort];
