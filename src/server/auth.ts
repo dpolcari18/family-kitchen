@@ -4,6 +4,7 @@ import { parseCookies } from "better-auth/cookies";
 import { nextCookies } from "better-auth/next-js";
 import { pool } from "@/server/db/client";
 import { env } from "@/server/env";
+import { googleSignInEnabled } from "@/server/sign-in-methods";
 import { hashInviteToken, INVITE_COOKIE, isInviteToken } from "@/server/invite-token";
 
 const DAY = 60 * 60 * 24;
@@ -30,7 +31,8 @@ function createAuth() {
     telemetry: { enabled: false },
     onAPIError: { errorURL: "/sign-in" },
 
-    socialProviders: {
+    // Required on the real site. On this computer, dev sign-in can stand in.
+    socialProviders: googleSignInEnabled() ? {
       google: {
         clientId: env("GOOGLE_CLIENT_ID"),
         clientSecret: env("GOOGLE_CLIENT_SECRET"),
@@ -42,7 +44,7 @@ function createAuth() {
           lastName: (profile.family_name || "").trim().slice(0, 60),
         }),
       },
-    },
+    } : {},
 
     user: {
       modelName: "users",

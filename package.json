@@ -11,6 +11,7 @@
     "db:start": "./scripts/local-db.sh start",
     "db:stop": "./scripts/local-db.sh stop",
     "db:migrate": "tsx --env-file=.env.local scripts/db-migrate.ts",
+    "db:seed": "tsx --env-file=.env.local scripts/seed.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "next build && playwright test",
