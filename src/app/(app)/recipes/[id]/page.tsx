@@ -3,6 +3,7 @@ import Link from "next/link";
 import { deleteRecipe, removeFromFamily, setFavorite } from "@/app/actions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { MarkUsedForm } from "@/components/mark-used-form";
+import { RecipePhoto } from "@/components/recipe-photo";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDay } from "@/lib/dates";
 import { parseIngredient, unitText } from "@/lib/ingredients";
@@ -41,6 +42,8 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
         </div>
         {recipe.isMine && <MarkUsedForm recipeId={id} lastUsedOn={recipe.lastUsedOn} />}
       </header>
+
+      <RecipePhoto recipeId={id} title={recipe.title} photo={recipe.photo} isMine={recipe.isMine} />
 
       <div className="grid gap-10 md:grid-cols-[2fr_3fr]">
         <section>

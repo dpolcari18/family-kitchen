@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { PAGE_SIZE, type Listing } from "@/lib/listing";
 import { withUser, type Tx } from "@/server/db/client";
 import { families, favorites, memberships, recipeFamilies, recipes, users } from "@/server/db/schema";
+import { deletePhotos, newPhotoKey, photoVersion, savePhoto } from "@/server/photos";
 import { requireUser } from "@/server/session";
 import { AppError, checkId } from "./errors";
 import { requireMember } from "./families";
@@ -86,11 +87,12 @@ export async function getRecipe(recipeId: string) {
       id: recipes.id, title: recipes.title, description: recipes.description,
       ingredients: recipes.ingredients, steps: recipes.steps,
       servings: recipes.servings, totalTime: recipes.totalTime, createdAt: recipes.createdAt,
-      lastUsedOn: recipes.lastUsedOn,
+      lastUsedOn: recipes.lastUsedOn, photoKey: recipes.photoKey,
       authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
     }).from(recipes).innerJoin(users, eq(users.id, recipes.authorId))
       .where(and(eq(recipes.id, recipeId), visibleTo(me.id)));
     if (!recipe) throw new AppError("not_found");
+    const { photoKey, ...shown } = recipe;
 
     // Only families the viewer is in; others are nobody's business.
     const sharedWith = await tx.select({ id: families.id, name: families.name, role: memberships.role })
@@ -100,7 +102,10 @@ export async function getRecipe(recipeId: string) {
       .where(eq(recipeFamilies.recipeId, recipeId)).orderBy(asc(families.name));
     const saved = await tx.select({ id: favorites.recipeId }).from(favorites)
       .where(and(eq(favorites.recipeId, recipeId), eq(favorites.userId, me.id)));
-    return { ...recipe, sharedWith, isMine: recipe.authorId === me.id, isFavorite: saved.length > 0 };
+    return {
+      ...shown, sharedWith, isMine: recipe.authorId === me.id, isFavorite: saved.length > 0,
+      photo: photoKey ? photoVersion(photoKey) : null,
+    };
   });
 }
 
@@ -145,11 +150,65 @@ export async function updateRecipe(recipeId: string, { familyIds, ...recipe }: R
 export async function deleteRecipe(recipeId: string) {
   const me = await requireUser();
   checkId(recipeId);
-  await withUser(me.id, async (tx) => {
-    const gone = await tx.delete(recipes)
-      .where(and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id))).returning({ id: recipes.id });
-    if (!gone.length) throw new AppError("not_found");
+  const photoKey = await withUser(me.id, async (tx) => {
+    const [gone] = await tx.delete(recipes)
+      .where(and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id))).returning({ photoKey: recipes.photoKey });
+    if (!gone) throw new AppError("not_found");
+    return gone.photoKey;
   });
+  await deletePhotos([photoKey]);
+}
+
+/** Where a recipe's photo is kept, for anyone who can see the recipe. */
+export async function getPhotoKey(recipeId: string) {
+  const me = await requireUser();
+  checkId(recipeId);
+  return withUser(me.id, async (tx) => {
+    const [recipe] = await tx.select({ photoKey: recipes.photoKey }).from(recipes)
+      .where(and(eq(recipes.id, recipeId), visibleTo(me.id)));
+    if (!recipe?.photoKey) throw new AppError("not_found");
+    return recipe.photoKey;
+  });
+}
+
+/**
+ * The author adds the recipe's one photo (a JPEG already checked by the caller).
+ * A recipe that has one must have it deleted first; nothing is ever replaced.
+ */
+export async function addPhoto(recipeId: string, jpeg: Uint8Array) {
+  const me = await requireUser();
+  checkId(recipeId);
+  const mine = and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id));
+  // Check before uploading, so nobody can fill the store through someone else's recipe.
+  await withUser(me.id, async (tx) => {
+    const [recipe] = await tx.select({ photoKey: recipes.photoKey }).from(recipes).where(mine);
+    if (!recipe) throw new AppError("not_found");
+    if (recipe.photoKey) throw new AppError("photo_exists");
+  });
+  const key = newPhotoKey(recipeId);
+  await savePhoto(key, jpeg);
+  // Only fills an empty place, so two uploads at once can't both win.
+  const placed = await withUser(me.id, (tx) => tx.update(recipes).set({ photoKey: key })
+    .where(and(mine, isNull(recipes.photoKey))).returning({ id: recipes.id }))
+    .catch(async (error) => { await deletePhotos([key]); throw error; });
+  if (!placed.length) {
+    await deletePhotos([key]);
+    throw new AppError("photo_exists");
+  }
+}
+
+/** The author deletes the recipe's photo. Deleting one that is already gone is fine. */
+export async function removePhoto(recipeId: string) {
+  const me = await requireUser();
+  checkId(recipeId);
+  const photoKey = await withUser(me.id, async (tx) => {
+    const [recipe] = await tx.select({ photoKey: recipes.photoKey }).from(recipes)
+      .where(and(eq(recipes.id, recipeId), eq(recipes.authorId, me.id))).for("update");
+    if (!recipe) throw new AppError("not_found");
+    if (recipe.photoKey) await tx.update(recipes).set({ photoKey: null }).where(eq(recipes.id, recipeId));
+    return recipe.photoKey;
+  });
+  await deletePhotos([photoKey]);
 }
 
 /** The author records the day they last cooked it (YYYY-MM-DD), or clears it with null. */

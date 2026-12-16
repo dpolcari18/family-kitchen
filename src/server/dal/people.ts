@@ -1,7 +1,8 @@
 import "server-only";
 import { and, eq, or, sql } from "drizzle-orm";
 import { withUser } from "@/server/db/client";
-import { memberships, users } from "@/server/db/schema";
+import { memberships, recipes, users } from "@/server/db/schema";
+import { deletePhotos } from "@/server/photos";
 import { requireUser } from "@/server/session";
 import { AppError, checkId, translate } from "./errors";
 
@@ -28,5 +29,10 @@ export async function renameMe(firstName: string, lastName: string) {
 
 export async function deleteMyAccount() {
   const me = await requireUser();
-  await translate(withUser(me.id, (tx) => tx.execute(sql`select delete_my_account()`)));
+  const photos = await translate(withUser(me.id, async (tx) => {
+    const mine = await tx.select({ photoKey: recipes.photoKey }).from(recipes).where(eq(recipes.authorId, me.id));
+    await tx.execute(sql`select delete_my_account()`);
+    return mine.map((r) => r.photoKey);
+  }));
+  await deletePhotos(photos);
 }

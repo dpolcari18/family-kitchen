@@ -44,6 +44,7 @@ export const recipes = pgTable("recipes", {
   servings: text("servings").notNull().default(""),
   totalTime: text("total_time").notNull().default(""),
   lastUsedOn: date("last_used_on", { mode: "string" }),
+  photoKey: text("photo_key"),
   createdAt: when("created_at"),
   updatedAt: when("updated_at"),
 });

@@ -1,6 +1,6 @@
 import "server-only";
 
-export type Problem = "not_found" | "last_owner" | "invite_invalid";
+export type Problem = "not_found" | "last_owner" | "invite_invalid" | "photo_exists";
 
 /**
  * "Not allowed" and "doesn't exist" are the same problem on purpose, so

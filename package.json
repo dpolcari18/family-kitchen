@@ -19,6 +19,7 @@
     "db:migrate:launch": "tsx --env-file=.env.launch scripts/db-migrate.ts"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "better-auth": "^1.7.30",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.1",
@@ -42,5 +43,8 @@
     "tsx": "^4.23.16",
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "zod": "$zod"
   }
 }
