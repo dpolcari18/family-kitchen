@@ -5,6 +5,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { MarkUsedForm } from "@/components/mark-used-form";
 import { SubmitButton } from "@/components/submit-button";
 import { formatDay } from "@/lib/dates";
+import { parseIngredient, unitText } from "@/lib/ingredients";
 import { getRecipe } from "@/server/dal/recipes";
 import { orNotFound } from "@/server/page";
 
@@ -16,7 +17,7 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
   const { id } = await params;
   const recipe = await orNotFound(getRecipe(id));
   // People often type their own bullets and numbers; don't show them twice.
-  const ingredients = lines(recipe.ingredients).map((line) => line.replace(/^[-*•]\s+/, ""));
+  const ingredients = lines(recipe.ingredients).map(parseIngredient);
   const steps = lines(recipe.steps).map((line) => line.replace(/^\d{1,2}[.)]\s+/, ""));
   const removable = recipe.isMine ? [] : recipe.sharedWith.filter((f) => f.role === "owner");
   return (
@@ -45,7 +46,14 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
         <section>
           <h2 className="mb-3">Ingredients</h2>
           <ul className="text-xl">
-            {ingredients.map((line, i) => <li key={i} className="border-b border-rule py-2 break-words">{line}</li>)}
+            {ingredients.map(({ amount, unit, name }, i) => {
+              // Only an amount is worth picking out; "pinch salt" reads fine as it is.
+              if (!amount && unit) name = `${unit} ${name}`;
+              const measure = amount && [amount, unit && unitText(amount, unit)].filter(Boolean).join(" ");
+              return <li key={i} className="border-b border-rule py-2 break-words">
+                {measure && <strong className="font-semibold">{measure}</strong>}{measure && name && " "}{name}
+              </li>;
+            })}
           </ul>
         </section>
         <section>

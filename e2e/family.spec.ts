@@ -64,10 +64,14 @@ test("from an empty account to a shared recipe, through an invitation", async ({
   await expect(page.getByRole("checkbox", { name: "The Rossi family" })).toBeChecked();
   await checkPage(page);
   await page.getByLabel("Recipe name").fill("Sunday <b>gravy</b>");
-  await page.getByLabel("Ingredients").fill("2 cans tomatoes\n- 1 onion");
+  await page.getByLabel("Amount for ingredient 1").fill("2");
+  await page.getByLabel("Unit for ingredient 1").selectOption("can");
+  await page.getByLabel("Ingredient 1", { exact: true }).fill("tomatoes");
+  await page.getByLabel("Ingredient 2", { exact: true }).fill("- 1 onion");
   await page.reload(); // an accidental refresh
   await expect(page.getByText("We kept what you were typing")).toBeVisible();
   await expect(page.getByLabel("Recipe name")).toHaveValue("Sunday <b>gravy</b>");
+  await expect(page.getByLabel("Unit for ingredient 1")).toHaveValue("can");
   await page.getByLabel("Steps").fill("1. Chop\n2. Simmer");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("heading", { name: "Sunday <b>gravy</b>" })).toBeVisible(); // shown as plain text
