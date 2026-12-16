@@ -54,9 +54,13 @@ While the app is in "Testing", only test users you list can sign in. Switch it t
    environment **except `ADMIN_DATABASE_URL`**, which the website must never have.
    `BETTER_AUTH_URL` is the site's address, starting with `https://`.
 6. Add the site's redirect address to the Google client, and switch Google to "In production".
-7. In Vercel's firewall, add a rate limit for paths starting with `/api/auth`, `/invite` and
+7. **Photos:** in the Vercel project, open **Storage**, create a **Blob** store with access set to
+   **Private**, and connect it to the project. That adds `BLOB_READ_WRITE_TOKEN` for you. Without
+   it, uploading a photo fails on the real site. (On this computer, photos are saved in
+   `.local/photos` instead.)
+8. In Vercel's firewall, add a rate limit for paths starting with `/api/auth`, `/invite` and
    `/sign-in` (for example 30 requests a minute per IP address).
-8. Sign in yourself, create the family, then remove `BOOTSTRAP_OWNER_EMAIL` from Vercel and redeploy.
+9. Sign in yourself, create the family, then remove `BOOTSTRAP_OWNER_EMAIL` from Vercel and redeploy.
 
 Run `npm run db:migrate:launch` again whenever a new file appears in `drizzle/`.
 

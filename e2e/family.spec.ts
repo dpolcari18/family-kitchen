@@ -161,6 +161,59 @@ test("changing and deleting a recipe", async ({ page, context }) => {
   await expect(page.getByText("You haven’t added any recipes yet")).toBeVisible();
 });
 
+test("one photo per recipe: add it, see it, delete it to make room", async ({ page, context }) => {
+  const mark = await addUser("Mark");
+  const olive = await addUser("Olive");
+  const outsider = await addUser("Chloe", "Chen");
+  const rossi = await family("Rossi", olive, mark);
+  const id = await recipe(mark, rossi, "Plum cake");
+
+  await signInAs(context, mark);
+  await page.goto(`/recipes/${id}`);
+  // A big picture, drawn here, so the browser has to shrink it.
+  const drawn = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 2400, height: 1800 });
+    const ink = canvas.getContext("2d")!;
+    ink.fillStyle = "#a05a2c";
+    ink.fillRect(0, 0, 2400, 1800);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const photo = page.getByRole("img", { name: "Photo of Plum cake" });
+  const choose = page.getByLabel("Add a photo");
+  await choose.setInputFiles({ name: "cake.png", mimeType: "image/png", buffer: Buffer.from(drawn, "base64") });
+  await page.getByRole("button", { name: "Upload photo" }).click();
+  await expect(photo).toBeVisible();
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]))
+    .toEqual([1600, 1200]);
+  await expect(choose).toHaveCount(0); // no second photo until this one is deleted
+  await expect(page.getByText("To use a different photo, delete this one first.")).toBeVisible();
+  await checkPage(page);
+
+  const src = (await photo.getAttribute("src"))!;
+  const served = await page.request.get(src);
+  expect(served.headers()["content-type"]).toBe("image/jpeg");
+  expect(served.headers()["cache-control"]).toBe("private, max-age=31536000, immutable");
+  expect([...(await served.body()).subarray(0, 2)]).toEqual([0xff, 0xd8]);
+
+  // Family can see it; an outsider gets nothing.
+  await signInAs(context, olive);
+  await page.goto(`/recipes/${id}`);
+  await expect(photo).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete photo" })).toHaveCount(0);
+  await expect(page.getByLabel("Add a photo")).toHaveCount(0);
+  await signInAs(context, outsider);
+  expect((await page.request.get(src)).status()).toBe(404);
+
+  await signInAs(context, mark);
+  await page.goto(`/recipes/${id}`);
+  await page.getByRole("button", { name: "Delete photo" }).click();
+  await page.getByRole("button", { name: "Yes, delete it" }).click();
+  await expect(photo).toHaveCount(0);
+  await expect(page.getByLabel("Add a photo")).toBeVisible();
+  expect((await page.request.get(src)).status()).toBe(404);
+  await checkPage(page);
+});
+
 test("outsiders get the same answer for private and missing pages", async ({ page, context }) => {
   const [olive, mark] = [await addUser("Olive"), await addUser("Mark")];
   const id = await family("Rossi", olive);

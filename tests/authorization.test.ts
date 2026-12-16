@@ -1,3 +1,5 @@
+import { readdir, rm, stat } from "node:fs/promises";
+import path from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { addFamily, addInvite, addRecipe, addUser, admin, reset } from "./helpers";
 
@@ -18,6 +20,10 @@ const { sql } = await import("drizzle-orm");
 const as = <T>(id: string | null, work: () => Promise<T>) => { viewer = id; return work(); };
 const notFound = { problem: "not_found" };
 const everything = { q: "", sort: "newest", page: 1 } as const;
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+const photoDir = process.env.LOCAL_PHOTO_DIR!;
+const files = (recipeId: string) => readdir(path.join(photoDir, "recipes", recipeId)).catch(() => []);
+const stored = (key: string) => stat(path.join(photoDir, key)).then(() => true, () => false);
 const titles = (page: { items: { title: string }[] }) => page.items.map((i) => i.title).sort();
 const input = (familyIds: string[]) => ({
   title: "New", description: "", ingredients: "eggs", steps: "whisk", servings: "", totalTime: "", familyIds });
@@ -38,7 +44,10 @@ beforeEach(async () => {
   chenOnly = await addRecipe(chloe, "Chloe dumplings", [chen]);
   bridgetBoth = await addRecipe(bridget, "Bridget both", [rossi, chen]);
 });
-afterAll(async () => { await admin.end(); await pool("DATABASE_URL").end(); });
+afterAll(async () => {
+  await admin.end(); await pool("DATABASE_URL").end();
+  await rm(photoDir, { recursive: true, force: true });
+});
 
 // Run the same expectations twice. The second time the app connects as the
 // table owner, whom row-level security ignores, so the code must hold alone.
@@ -111,6 +120,45 @@ describe.each([
     expect(await as(olive, () => R.getRecipe(markShared))).toMatchObject({ lastUsedOn: "2026-12-01" });
     const [item] = (await as(olive, () => R.listRecipes({ kind: "person", personId: mark }, everything))).items;
     expect(item.lastUsedOn).toBe("2026-12-01");
+  });
+
+  test("only the author adds or deletes the one photo, which only viewers can fetch", async () => {
+    for (const who of [olive, bridget, stranger]) {
+      await expect(as(who, () => R.addPhoto(markShared, jpeg))).rejects.toMatchObject(notFound);
+      await expect(as(who, () => R.getPhotoKey(markShared))).rejects.toMatchObject(notFound);
+    }
+    await as(mark, () => R.addPhoto(markShared, jpeg));
+    const key = await as(olive, () => R.getPhotoKey(markShared));
+    expect(await stored(key)).toBe(true);
+    expect((await as(olive, () => R.getRecipe(markShared))).photo).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    await expect(as(stranger, () => R.getPhotoKey(markShared))).rejects.toMatchObject(notFound);
+    await expect(as(chloe, () => R.getPhotoKey(markShared))).rejects.toMatchObject(notFound);
+
+    // One at a time: a second needs the first deleted, and the refused file isn't kept.
+    await expect(as(mark, () => R.addPhoto(markShared, jpeg))).rejects.toMatchObject({ problem: "photo_exists" });
+    expect(await files(markShared)).toHaveLength(1);
+    for (const who of [olive, bridget])
+      await expect(as(who, () => R.removePhoto(markShared))).rejects.toMatchObject(notFound);
+    await as(mark, () => R.removePhoto(markShared));
+    await as(mark, () => R.removePhoto(markShared)); // already gone is fine
+    expect(await stored(key)).toBe(false);
+    expect((await as(olive, () => R.getRecipe(markShared))).photo).toBeNull();
+    await expect(as(olive, () => R.getPhotoKey(markShared))).rejects.toMatchObject(notFound);
+
+    // Deleting the recipe, or the author's account, takes the file with it.
+    await as(mark, () => R.addPhoto(markShared, jpeg));
+    await as(mark, () => R.deleteRecipe(markShared));
+    expect(await files(markShared)).toEqual([]);
+    await as(bridget, () => R.addPhoto(bridgetBoth, jpeg));
+    await as(bridget, () => P.deleteMyAccount());
+    expect(await files(bridgetBoth)).toEqual([]);
+  });
+
+  test("two uploads at once: exactly one photo is kept", async () => {
+    const attempts = await Promise.allSettled([
+      as(mark, () => R.addPhoto(markPrivate, jpeg)), as(mark, () => R.addPhoto(markPrivate, jpeg))]);
+    expect(attempts.map((a) => a.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await files(markPrivate)).toHaveLength(1);
   });
 
   test("recipes can only be shared with families you are in, and nothing is half-saved", async () => {
@@ -282,6 +330,14 @@ describe("row-level security alone", () => {
     expect((await run(olive, sql`delete from recipes`)).rowCount).toBe(0);
     expect((await run(mark, sql`update families set name = 'Hacked'`)).rowCount).toBe(0);
     expect((await run(olive, sql`update users set first_name = 'Hacked'`)).rowCount).toBe(1); // only herself
+    const key = (recipeId: string) => `recipes/${recipeId}/${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}.jpg`;
+    expect((await run(olive, sql`update recipes set photo_key = ${key(markShared)} where id = ${markShared}`)).rowCount).toBe(0);
+    // Even on my own recipe, only a key in its own folder.
+    await expect(run(mark, sql`update recipes set photo_key = ${key(markPrivate)} where id = ${markShared}`))
+      .rejects.toMatchObject({ cause: { message: expect.stringMatching(/check constraint/) } });
+    await expect(run(mark, sql`update recipes set photo_key = '../../etc/passwd' where id = ${markShared}`))
+      .rejects.toMatchObject({ cause: { message: expect.stringMatching(/check constraint/) } });
+    expect((await run(mark, sql`update recipes set photo_key = ${key(markShared)} where id = ${markShared}`)).rowCount).toBe(1);
   });
 
   test("one person's identity never leaks into the next request", async () => {

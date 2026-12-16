@@ -5,6 +5,8 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { formatDay } from "@/lib/dates";
+import { MAX_PHOTO_BYTES } from "@/lib/photo-limits";
+import { stripJpegMetadata } from "@/lib/jpeg";
 import { auth } from "@/server/auth";
 import { AppError, type Problem } from "@/server/dal/errors";
 import * as families from "@/server/dal/families";
@@ -24,6 +26,7 @@ const MESSAGES: Record<Problem, string> = {
   not_found: "Sorry, that is no longer available. Please go back and try again.",
   last_owner: "You are the only organizer of a family. Make someone else an organizer first, then try again.",
   invite_invalid: "This invitation has expired or was already used. Please ask for a new one.",
+  photo_exists: "This recipe already has a photo. Delete that one first, then add the new one.",
 };
 
 /** Run something, turning expected problems into a message for the person. */
@@ -214,6 +217,29 @@ export async function markUsed(recipeId: string, _: FormState, form: FormData): 
   if ("error" in result) return result;
   revalidatePath("/", "layout");
   return { done: `Saved. Last made ${formatDay(parsed.data.day)}.` };
+}
+
+/* ---------- Recipe photo ---------- */
+
+// The browser shrinks photos and turns them into JPEGs before sending them
+// (see components/photo-upload.tsx), so anything else was not sent by our form.
+export async function addPhoto(recipeId: string, _: FormState, form: FormData): Promise<FormState> {
+  const file = form.get("photo");
+  if (!(file instanceof File) || file.size === 0) return { error: "Please choose a photo." };
+  if (file.size > MAX_PHOTO_BYTES) return { error: "That photo is too large. Please choose a smaller one." };
+  const jpeg = stripJpegMetadata(new Uint8Array(await file.arrayBuffer()));
+  if (!jpeg) return { error: "Sorry, that photo couldn’t be read. Please try a different one." };
+  const result = await attempt(() => recipes.addPhoto(id.parse(recipeId), jpeg));
+  if ("error" in result) return result;
+  revalidatePath(`/recipes/${recipeId}`);
+  return { done: "Photo added." };
+}
+
+export async function removePhoto(recipeId: string): Promise<FormState> {
+  const result = await attempt(() => recipes.removePhoto(id.parse(recipeId)));
+  if ("error" in result) return result;
+  revalidatePath(`/recipes/${recipeId}`);
+  return { done: "Photo deleted." };
 }
 
 /* ---------- My account ---------- */

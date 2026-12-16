@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
   // Every page is private, so nothing is prerendered or cached.
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+  experimental: {
+    // Room for one recipe photo, which the browser has already shrunk (see src/lib/photo-limits.ts).
+    serverActions: { bodySizeLimit: "3mb" },
+  },
   turbopack: {
     root: import.meta.dirname,
     rules: {

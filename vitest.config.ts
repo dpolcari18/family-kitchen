@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
@@ -23,6 +24,7 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: "test-client",
       GOOGLE_CLIENT_SECRET: "test-secret",
       BOOTSTRAP_OWNER_EMAIL: "first.owner@example.com",
+      LOCAL_PHOTO_DIR: path.join(tmpdir(), "family-kitchen-test-photos"),
     },
   },
 });

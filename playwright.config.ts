@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 
 const db = "127.0.0.1:54329/kitchen_test";
@@ -24,6 +26,7 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: "test-client",
       GOOGLE_CLIENT_SECRET: "test-secret",
       DEV_SIGN_IN: "1", // switched on to prove a production build ignores it
+      LOCAL_PHOTO_DIR: path.join(tmpdir(), "family-kitchen-e2e-photos"),
     },
   },
 });
