@@ -161,6 +161,59 @@ test("changing and deleting a recipe", async ({ page, context }) => {
   await expect(page.getByText("You haven’t added any recipes yet")).toBeVisible();
 });
 
+test("a grocery list: pick recipes, shop from the total, clear it", async ({ page, context }) => {
+  const olive = await addUser("Olive");
+  const id = await family("Rossi", olive);
+  const bread = await recipe(olive, id, "Bread", 1);
+  const cake = await recipe(olive, id, "Cake", 2);
+  await db.query("UPDATE recipes SET ingredients = $2 WHERE id = $1", [bread, "2 cups flour\n1 tsp salt"]);
+  await db.query("UPDATE recipes SET ingredients = $2 WHERE id = $1", [cake, "1 1/2 cups flour, sifted\n1 egg"]);
+  await signInAs(context, olive);
+
+  await page.goto("/grocery-list");
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
+  await checkPage(page);
+
+  // One from the family's list, which stays where it was, and one from the recipe itself.
+  await page.goto(`/families/${id}?sort=az`);
+  await page.getByRole("button", { name: "Add to grocery list (Bread)" }).click();
+  await expect(page.getByRole("button", { name: "Remove from grocery list (Bread)" })).toBeVisible();
+  await expect(page).toHaveURL(/sort=az/);
+  await checkPage(page);
+  await page.getByRole("link", { name: "Grocery list" }).click();
+  await page.getByRole("checkbox", { name: /flour/ }).check();
+  await page.getByRole("checkbox", { name: /salt/ }).check();
+  await expect(page.getByText("2 of 2 ticked off")).toBeVisible();
+  await page.goto(`/recipes/${cake}`);
+  await page.getByRole("button", { name: "Add to grocery list" }).click();
+  await expect(page.getByRole("button", { name: "Remove from grocery list" })).toBeVisible();
+  await page.getByRole("link", { name: "Grocery list" }).click();
+
+  // More flour is needed now, so it is no longer ticked. The salt still is.
+  const flour = page.getByRole("checkbox", { name: /^3½ cups flour/ });
+  await expect(flour).not.toBeChecked();
+  await expect(page.getByText("Cake: 1 1/2 cups flour, sifted")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /salt/ })).toBeChecked();
+  await checkPage(page);
+
+  // Ticking works without a signal, and is remembered.
+  await context.setOffline(true);
+  await flour.check();
+  await context.setOffline(false);
+  await page.reload();
+  await expect(flour).toBeChecked();
+  await expect(page.getByText("2 of 3 ticked off")).toBeVisible();
+  await page.getByRole("button", { name: "Untick all" }).click();
+  await expect(page.getByText("0 of 3 ticked off")).toBeVisible();
+
+  await page.getByRole("button", { name: "Remove from grocery list (Bread)" }).click();
+  await expect(page.getByRole("checkbox", { name: /^1 1\/2 cups flour/ })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  await page.getByRole("button", { name: "Clear list" }).click();
+  await page.getByRole("button", { name: "Yes, clear it" }).click();
+  await expect(page.getByText("Nothing here yet")).toBeVisible();
+});
+
 test("one photo per recipe: add it, see it, delete it to make room", async ({ page, context }) => {
   const mark = await addUser("Mark");
   const olive = await addUser("Olive");

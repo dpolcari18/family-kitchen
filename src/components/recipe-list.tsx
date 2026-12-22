@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatDay } from "@/lib/dates";
 import { listingHref, type Listing } from "@/lib/listing";
 import type { RecipePage } from "@/server/dal/recipes";
+import { GroceryButton } from "./grocery-button";
 import { ListControls } from "./list-controls";
 
 /** Search, sort, results and page numbers. Used by all four recipe lists. */
@@ -35,6 +36,7 @@ export function RecipeList({ path, listing, result, empty, showAuthor = true }: 
               {(showAuthor || recipe.totalTime) && recipe.lastUsedOn && " · "}
               {recipe.lastUsedOn && `Last used ${formatDay(recipe.lastUsedOn)}`}
             </p>
+            <div className="mt-3"><GroceryButton recipeId={recipe.id} title={recipe.title} on={recipe.onGroceryList} /></div>
           </li>
         ))}
       </ul>

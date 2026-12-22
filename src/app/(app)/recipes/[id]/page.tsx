@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { deleteRecipe, removeFromFamily, setFavorite } from "@/app/actions";
 import { ConfirmButton } from "@/components/confirm-button";
+import { GroceryButton } from "@/components/grocery-button";
 import { MarkUsedForm } from "@/components/mark-used-form";
 import { RecipePhoto } from "@/components/recipe-photo";
 import { SubmitButton } from "@/components/submit-button";
@@ -38,6 +39,7 @@ export default async function RecipePage({ params }: PageProps<"/recipes/[id]">)
             <SubmitButton className={recipe.isFavorite ? "button-plain" : "button"}>
               {recipe.isFavorite ? "Remove from favorites" : "Add to favorites"}</SubmitButton>
           </form>
+          <GroceryButton recipeId={id} title={recipe.title} on={recipe.onGroceryList} />
           {recipe.isMine && <Link className="button-plain" href={`/recipes/${id}/edit`}>Change recipe</Link>}
         </div>
         {recipe.isMine && <MarkUsedForm recipeId={id} lastUsedOn={recipe.lastUsedOn} />}

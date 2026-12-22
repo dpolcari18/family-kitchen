@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { PAGE_SIZE, type Listing } from "@/lib/listing";
 import { withUser, type Tx } from "@/server/db/client";
-import { families, favorites, memberships, recipeFamilies, recipes, users } from "@/server/db/schema";
+import { families, favorites, groceryRecipes, memberships, recipeFamilies, recipes, users } from "@/server/db/schema";
 import { deletePhotos, newPhotoKey, photoVersion, savePhoto } from "@/server/photos";
 import { requireUser } from "@/server/session";
 import { AppError, checkId } from "./errors";
@@ -14,11 +14,14 @@ export type RecipeInput = {
 };
 
 /** Mine, or shared with a family I'm in. Repeats what the database enforces. */
-const visibleTo = (userId: string) => or(
+export const visibleTo = (userId: string) => or(
   eq(recipes.authorId, userId),
   sql`exists (select 1 from ${recipeFamilies} rf join ${memberships} m on m.family_id = rf.family_id
       where rf.recipe_id = ${recipes.id} and m.user_id = ${userId})`,
 )!;
+
+const onGroceryListOf = (userId: string) => sql<boolean>`exists (select 1 from ${groceryRecipes} g
+  where g.recipe_id = ${recipes.id} and g.user_id = ${userId})`;
 
 /** Every word must appear somewhere in the title, description, ingredients or author's name. */
 function matches(q: string): SQL | undefined {
@@ -71,6 +74,7 @@ export async function listRecipes(scope: Scope, { q, sort, page }: Listing) {
     const items = await tx.select({
       id: recipes.id, title: recipes.title, description: recipes.description, totalTime: recipes.totalTime,
       lastUsedOn: recipes.lastUsedOn, authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
+      onGroceryList: onGroceryListOf(me.id),
     }).from(recipes).innerJoin(users, eq(users.id, recipes.authorId))
       .where(where).orderBy(order, asc(recipes.id))
       .limit(PAGE_SIZE).offset((current - 1) * PAGE_SIZE);
@@ -89,6 +93,7 @@ export async function getRecipe(recipeId: string) {
       servings: recipes.servings, totalTime: recipes.totalTime, createdAt: recipes.createdAt,
       lastUsedOn: recipes.lastUsedOn, photoKey: recipes.photoKey,
       authorId: users.id, authorFirstName: users.firstName, authorLastName: users.lastName,
+      onGroceryList: onGroceryListOf(me.id),
     }).from(recipes).innerJoin(users, eq(users.id, recipes.authorId))
       .where(and(eq(recipes.id, recipeId), visibleTo(me.id)));
     if (!recipe) throw new AppError("not_found");

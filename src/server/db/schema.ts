@@ -60,3 +60,9 @@ export const favorites = pgTable("favorites", {
   recipeId: uuid("recipe_id").notNull(),
   createdAt: when("created_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.recipeId] })]);
+
+export const groceryRecipes = pgTable("grocery_recipes", {
+  userId: uuid("user_id").notNull(),
+  recipeId: uuid("recipe_id").notNull(),
+  createdAt: when("created_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.recipeId] })]);

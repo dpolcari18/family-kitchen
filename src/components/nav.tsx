@@ -8,6 +8,7 @@ export function Nav({ homeHref }: { homeHref: string }) {
     { href: homeHref, label: "Family", here: path === "/" || path.startsWith("/families") },
     { href: "/my-recipes", label: "My recipes", here: path === "/my-recipes" },
     { href: "/favorites", label: "Favorites", here: path === "/favorites" },
+    { href: "/grocery-list", label: "Grocery list", here: path === "/grocery-list" },
     { href: "/account", label: "My account", here: path === "/account" },
   ];
   return (
