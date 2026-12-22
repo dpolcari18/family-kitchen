@@ -13,6 +13,7 @@ vi.mock("@/server/session", () => ({
 
 const F = await import("@/server/dal/families");
 const R = await import("@/server/dal/recipes");
+const G = await import("@/server/dal/grocery-list");
 const P = await import("@/server/dal/people");
 const { withUser, pool } = await import("@/server/db/client");
 const { sql } = await import("drizzle-orm");
@@ -187,6 +188,34 @@ describe.each([
     expect(titles(await as(olive, mine))).toEqual([]);
   });
 
+  test("grocery lists are private, and recipes leave them when access ends", async () => {
+    const mine = async () => (await G.getGroceryRecipes()).map((r) => r.title);
+    for (const hidden of [markPrivate, chenOnly])
+      await expect(as(olive, () => G.setOnGroceryList(hidden, true))).rejects.toMatchObject(notFound);
+    await as(olive, () => G.setOnGroceryList(markShared, true));
+    await as(olive, () => G.setOnGroceryList(markShared, true)); // twice is harmless
+    await as(olive, () => G.setOnGroceryList(bridgetBoth, true));
+    await as(bridget, () => G.setOnGroceryList(markShared, true));
+    expect(await as(olive, mine)).toEqual(["Mark shared", "Bridget both"]);
+    expect(await as(mark, mine)).toEqual([]);
+    expect(await as(olive, () => R.getRecipe(markShared))).toMatchObject({ onGroceryList: true });
+    expect(await as(mark, () => R.getRecipe(markShared))).toMatchObject({ onGroceryList: false });
+    const { items } = await as(bridget, () => R.listRecipes({ kind: "family", familyId: rossi }, everything));
+    expect(items.map((r) => [r.title, r.onGroceryList]).sort()).toEqual([["Bridget both", false], ["Mark shared", true]]);
+
+    await as(mark, () => F.leaveFamily(rossi));
+    expect(await as(olive, mine)).toEqual(["Bridget both"]);
+    await as(olive, () => G.setOnGroceryList(bridgetBoth, false));
+    expect(await as(olive, mine)).toEqual([]);
+  });
+
+  test("clearing a grocery list leaves everyone else's alone", async () => {
+    for (const who of [olive, bridget]) await as(who, () => G.setOnGroceryList(markShared, true));
+    await as(olive, () => G.clearGroceryList());
+    expect(await as(olive, () => G.getGroceryRecipes())).toEqual([]);
+    expect(await as(bridget, () => G.getGroceryRecipes())).toHaveLength(1);
+  });
+
   test("only owners manage a family", async () => {
     for (const who of [mark, chloe, stranger]) {
       await expect(as(who, () => F.renameFamily(rossi, "Hacked"))).rejects.toMatchObject(notFound);
@@ -294,7 +323,7 @@ describe("row-level security alone", () => {
     cause: { message: expect.stringMatching(/permission denied|row-level security/) } });
 
   test("signed out, every table is empty or closed", async () => {
-    for (const table of ["families", "memberships", "recipes", "recipe_families", "favorites"])
+    for (const table of ["families", "memberships", "recipes", "recipe_families", "favorites", "grocery_recipes"])
       expect((await run(null, sql.raw(`select * from ${table}`))).rows).toEqual([]);
     expect((await run(null, sql`select id, first_name from users`)).rows).toEqual([]);
     for (const table of ["sessions", "accounts", "verifications"])
@@ -326,6 +355,11 @@ describe("row-level security alone", () => {
     await denied(run(mark, sql`insert into invites (family_id, token_hash, created_by) values (${rossi}, ${"a".repeat(64)}, ${mark})`));
     await denied(run(olive, sql`insert into favorites (user_id, recipe_id) values (${olive}, ${markPrivate})`));
     await denied(run(olive, sql`insert into favorites (user_id, recipe_id) values (${mark}, ${markShared})`));
+    await denied(run(olive, sql`insert into grocery_recipes (user_id, recipe_id) values (${olive}, ${markPrivate})`));
+    await denied(run(olive, sql`insert into grocery_recipes (user_id, recipe_id) values (${mark}, ${markShared})`));
+    await run(mark, sql`insert into grocery_recipes (user_id, recipe_id) values (${mark}, ${markShared})`);
+    expect((await run(olive, sql`select * from grocery_recipes`)).rows).toEqual([]);
+    expect((await run(olive, sql`delete from grocery_recipes`)).rowCount).toBe(0);
     expect((await run(olive, sql`update recipes set title = 'Hacked'`)).rowCount).toBe(0);
     expect((await run(olive, sql`delete from recipes`)).rowCount).toBe(0);
     expect((await run(mark, sql`update families set name = 'Hacked'`)).rowCount).toBe(0);

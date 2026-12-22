@@ -10,6 +10,7 @@ import { stripJpegMetadata } from "@/lib/jpeg";
 import { auth } from "@/server/auth";
 import { AppError, type Problem } from "@/server/dal/errors";
 import * as families from "@/server/dal/families";
+import * as groceries from "@/server/dal/grocery-list";
 import * as people from "@/server/dal/people";
 import * as recipes from "@/server/dal/recipes";
 import { startDevSession } from "@/server/dev-sign-in";
@@ -201,6 +202,17 @@ export async function removeFromFamily(recipeId: string, familyId: string): Prom
 export async function setFavorite(recipeId: string, favorite: boolean) {
   await attempt(() => recipes.setFavorite(id.parse(recipeId), favorite === true));
   revalidatePath(`/recipes/${recipeId}`);
+}
+
+export async function setOnGroceryList(recipeId: string, on: boolean) {
+  await attempt(() => groceries.setOnGroceryList(id.parse(recipeId), on === true));
+  revalidatePath("/", "layout");
+}
+
+export async function clearGroceryList(): Promise<FormState> {
+  await groceries.clearGroceryList();
+  revalidatePath("/", "layout");
+  return {};
 }
 
 // A calendar day from the person's own device, so "today" matches their clock.

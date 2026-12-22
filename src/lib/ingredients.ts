@@ -57,12 +57,13 @@ export function parseIngredient(line: string): Ingredient {
   return { amount: amount?.[1] ?? "", unit: unit?.one ?? "", name: rest };
 }
 
-/** The largest number in an amount, so "1-2" or "1 1/2" count as more than one. */
-function size(amount: string): number {
+/** The largest number in an amount: "1-2" is 2, "1 1/2" is 1.5, "1,000" is a thousand but "1,5" is 1.5. */
+export function amountSize(amount: string): number {
   const parts = amount.split(/\s*(?:-|–|to)\s*/);
   return Math.max(...parts.map((part) => part.trim().split(/\s+/).reduce((sum, piece) => {
     const fraction = /^(\d*)([½⅓⅔¼¾⅛⅜⅝⅞])$/.exec(piece);
     if (fraction) return sum + Number(fraction[1] || 0) + FRACTIONS[fraction[2]];
+    if (/^[1-9]\d{0,2},\d{3}$/.test(piece)) return sum + Number(piece.replace(",", ""));
     const [top, bottom] = piece.split("/");
     return sum + (bottom ? Number(top) / Number(bottom) : Number(top.replace(",", ".")));
   }, 0)));
@@ -72,7 +73,7 @@ function size(amount: string): number {
 export function unitText(amount: string, unit: string): string {
   const known = UNITS.find((u) => u.one === unit);
   if (!known) return unit;
-  const n = size(amount.trim());
+  const n = amountSize(amount.trim());
   return amount.trim() && !(n <= 1) ? known.many : known.one;
 }
 
